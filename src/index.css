@@ -1,0 +1,119 @@
+@import "tailwindcss";
+@import "leaflet/dist/leaflet.css";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-serif: "Fraunces", Georgia, "Times New Roman", serif;
+  --font-sans: "Public Sans", system-ui, -apple-system, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
+
+  --color-atlas-paper: #faf9f6;
+  --color-atlas-stone: #f0ece4;
+  --color-atlas-sand: #e3dcd0;
+  --color-atlas-rule: #d8d0c2;
+  --color-atlas-forest: #173326;
+  --color-atlas-forest-hover: #214635;
+  --color-atlas-sage: #586c61;
+  --color-atlas-earth: #6d5743;
+  --color-atlas-ink: #1c201d;
+  --color-atlas-muted: #59605b;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    background-color: var(--color-atlas-paper);
+    color: var(--color-atlas-ink);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    scroll-behavior: smooth;
+  }
+
+  html.dark {
+    background-color: #111513;
+    color: #ebeae4;
+  }
+
+  body {
+    overflow-x: hidden;
+  }
+
+  h1, h2, h3, .font-display {
+    font-family: var(--font-serif);
+    text-wrap: balance;
+  }
+
+  ::selection {
+    background-color: rgba(23, 51, 38, 0.16);
+    color: #173326;
+  }
+
+  html.dark ::selection {
+    background-color: rgba(143, 181, 159, 0.25);
+    color: #f3f2ed;
+  }
+}
+
+/* Restrained Leaflet map styling matching archival cartography */
+.leaflet-container {
+  font-family: var(--font-sans) !important;
+  background-color: #ebe7de !important;
+  z-index: 1;
+}
+
+.dark .leaflet-container {
+  background-color: #171c19 !important;
+}
+
+.dark .leaflet-tile-pane {
+  filter: invert(90%) hue-rotate(175deg) brightness(88%) contrast(92%) saturate(65%);
+}
+
+.leaflet-control-zoom a {
+  background-color: #faf9f6 !important;
+  color: #1c201d !important;
+  border-color: #d8d0c2 !important;
+  border-radius: 0 !important;
+  font-family: var(--font-mono) !important;
+}
+
+.leaflet-control-zoom a:hover {
+  background-color: #f0ece4 !important;
+}
+
+.dark .leaflet-control-zoom a {
+  background-color: #1a201d !important;
+  color: #ebeae4 !important;
+  border-color: #2f3833 !important;
+}
+
+.leaflet-popup-content-wrapper {
+  border-radius: 2px !important;
+  background-color: #faf9f6 !important;
+  color: #1c201d !important;
+  border: 1px solid #d8d0c2 !important;
+  box-shadow: 0 8px 24px -8px rgba(20, 30, 24, 0.18) !important;
+}
+
+.dark .leaflet-popup-content-wrapper {
+  background-color: #191f1c !important;
+  color: #ebeae4 !important;
+  border-color: #2e3832 !important;
+}
+
+.leaflet-popup-tip {
+  background-color: #faf9f6 !important;
+}
+
+.dark .leaflet-popup-tip {
+  background-color: #191f1c !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

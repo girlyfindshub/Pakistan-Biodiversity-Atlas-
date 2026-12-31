@@ -1,0 +1,6 @@
+{
+  "name": "Pakistan Biodiversity Atlas",
+  "description": "A scientifically grounded biodiversity discovery and research atlas documenting Pakistan's flora, fauna, fungi, ecosystems, and geographical occurrence records, with dedicated South Punjab regional coverage.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
