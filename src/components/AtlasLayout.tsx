@@ -84,14 +84,14 @@ export function AtlasLayout({ children }: { children: ReactNode }) {
     <div className="min-h-screen flex flex-col bg-[#faf9f6] dark:bg-[#111513] text-[#1c201d] dark:text-[#ebeae4] transition-colors duration-200">
       {/* Strict 3-zone Top Bar Contract */}
       <header className="sticky top-0 z-40 h-16 bg-[#faf9f6]/95 dark:bg-[#111513]/95 backdrop-blur-sm border-b border-[#dfd9cd] dark:border-[#252e29]">
-        <div className="max-w-[1380px] h-full mx-auto px-5 md:px-8 flex items-center justify-between gap-8">
+        <div className="max-w-[1380px] h-full mx-auto px-4 sm:px-5 md:px-8 flex items-center justify-between gap-3 lg:gap-8">
           {/* Zone 1: Emblem + single-line wordmark */}
           <Link
             to="/"
-            className="inline-flex items-center gap-2.5 font-serif text-lg md:text-[19px] font-semibold tracking-tight text-[#173326] dark:text-[#e8ece9] whitespace-nowrap shrink-0"
+            className="min-w-0 inline-flex items-center gap-2 sm:gap-2.5 font-serif text-[15px] sm:text-lg md:text-[19px] font-semibold tracking-tight text-[#173326] dark:text-[#e8ece9] whitespace-nowrap"
           >
-            <AtlasLogo size={28} />
-            <span>Pakistan Biodiversity Atlas</span>
+            <AtlasLogo size={26} className="sm:w-7 sm:h-7" />
+            <span className="truncate">Pakistan Biodiversity Atlas</span>
           </Link>
 
           {/* Zone 2: 5 concise single-line text nav links */}
@@ -123,7 +123,7 @@ export function AtlasLayout({ children }: { children: ReactNode }) {
               onClick={() => setSidebarOpen(true)}
               aria-expanded={sidebarOpen}
               aria-controls="atlas-directory-drawer"
-              className="inline-flex items-center gap-2 px-4 py-2 text-xs font-medium text-[#faf9f6] bg-[#173326] hover:bg-[#214635] dark:bg-[#274d3b] dark:hover:bg-[#31604a] transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#173326]"
+              className="inline-flex items-center gap-1.5 sm:gap-2 px-3 sm:px-4 py-2 text-xs font-medium text-[#faf9f6] bg-[#173326] hover:bg-[#214635] dark:bg-[#274d3b] dark:hover:bg-[#31604a] transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#173326]"
             >
               <Menu className="w-3.5 h-3.5" aria-hidden="true" />
               <span>Directory</span>
