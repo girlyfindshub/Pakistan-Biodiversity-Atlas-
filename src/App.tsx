@@ -7,6 +7,7 @@ import { useEffect } from 'react';
 import { BrowserRouter, Link, Route, Routes, useLocation } from 'react-router-dom';
 import { AtlasLayout } from './components/AtlasLayout';
 import { AboutPage, MethodologyPage } from './pages/AboutMethodologyPages';
+import { AnalyticsPage } from './pages/AnalyticsPage';
 import { ConservationPage } from './pages/ConservationPage';
 import { EcosystemsPage } from './pages/EcosystemsPage';
 import { ExplorePage } from './pages/ExplorePage';
@@ -68,6 +69,7 @@ export default function App() {
           <Route path="/south-punjab" element={<SouthPunjabPage />} />
           <Route path="/ecosystems" element={<EcosystemsPage />} />
           <Route path="/conservation" element={<ConservationPage />} />
+          <Route path="/analytics" element={<AnalyticsPage />} />
           <Route path="/about" element={<AboutPage />} />
           <Route path="/methodology" element={<MethodologyPage />} />
           <Route path="*" element={<NotFoundPage />} />

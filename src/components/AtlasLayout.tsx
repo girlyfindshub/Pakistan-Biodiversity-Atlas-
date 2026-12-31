@@ -27,6 +27,7 @@ const SIDEBAR_GROUPS = [
   {
     heading: 'Transparency & Reference',
     links: [
+      { label: 'Data Quality & Bias Auditor', to: '/analytics' },
       { label: 'About the Atlas', to: '/about' },
       { label: 'Sources & Methodology', to: '/methodology' },
     ],
@@ -288,6 +289,7 @@ export function AtlasLayout({ children }: { children: ReactNode }) {
               Transparency
             </p>
             <ul className="space-y-2 text-sm text-[#4f5651] dark:text-[#a6afa9]">
+              <li><Link to="/analytics" className="hover:text-[#173326] dark:hover:text-[#b7d6c3]">Data Quality &amp; Bias</Link></li>
               <li><Link to="/about" className="hover:text-[#173326] dark:hover:text-[#b7d6c3]">About the Atlas</Link></li>
               <li><Link to="/methodology" className="hover:text-[#173326] dark:hover:text-[#b7d6c3]">Sources &amp; Methodology</Link></li>
               <li>

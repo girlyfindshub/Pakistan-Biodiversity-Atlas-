@@ -515,12 +515,20 @@ export function HomePage() {
               assessments, and verified geographical occurrence records.
             </p>
           </div>
-          <Link
-            to="/methodology"
-            className="text-sm font-medium text-[#173326] dark:text-[#a5cbb4] underline underline-offset-4 hover:opacity-80 whitespace-nowrap"
-          >
-            Read Sources &amp; Methodology
-          </Link>
+          <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
+            <Link
+              to="/analytics"
+              className="text-sm font-medium text-[#173326] dark:text-[#a5cbb4] underline underline-offset-4 hover:opacity-80 whitespace-nowrap"
+            >
+              Inspect Data Quality &amp; Bias Auditor
+            </Link>
+            <Link
+              to="/methodology"
+              className="text-sm font-medium text-[#173326] dark:text-[#a5cbb4] underline underline-offset-4 hover:opacity-80 whitespace-nowrap"
+            >
+              Read Sources &amp; Methodology
+            </Link>
+          </div>
         </div>
 
         <div className="mt-6 flex flex-wrap gap-x-6 gap-y-3 text-sm text-[#3d443f] dark:text-[#c2c9c4]">

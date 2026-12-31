@@ -1,7 +1,8 @@
-import { AlertCircle, ExternalLink, Grid2x2, List, Loader2, Search, SlidersHorizontal, X } from 'lucide-react';
+import { AlertCircle, BookOpen, Download, ExternalLink, Grid2x2, List, Loader2, Search, SlidersHorizontal, X } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Breadcrumb } from '../components/Breadcrumb';
+import { CitationPanel } from '../components/CitationPanel';
 import { ConservationLabel } from '../components/ConservationLabel';
 import { SpeciesCard } from '../components/SpeciesCard';
 import {
@@ -11,6 +12,7 @@ import {
 } from '../data/gbifRegistry';
 import { SOUTH_PUNJAB_DISTRICTS } from '../data/locations';
 import { ALL_GROUPS, ALL_HABITATS, ALL_OCCURRENCE_STATUSES, ALL_SPECIES } from '../data/species';
+import { auditVoucherQuality } from '../services/gbifAnalyticsService';
 import { formatBasisOfRecord, searchGbifPakistan, type GbifSearchResponse } from '../services/gbifService';
 import {
   CONSERVATION_LABELS,
@@ -19,6 +21,14 @@ import {
   type ConservationStatus,
   type ProvinceId,
 } from '../types/biodiversity';
+import {
+  exportCsv,
+  exportDarwinCoreTsv,
+  exportGeoJson,
+  exportJson,
+  generateDatasetCitation,
+  type GeoJsonPointFeature,
+} from '../utils/exportAndCitation';
 import { getStoredViewMode, setStoredViewMode, type ExploreViewMode } from '../utils/storage';
 
 const CURATED_PAGE_SIZE = 9;
@@ -33,6 +43,7 @@ export function ExplorePage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
   const [viewMode, setViewMode] = useState<ExploreViewMode>(() => getStoredViewMode());
+  const [showCitePanel, setShowCitePanel] = useState(false);
 
   // Determine active source tab cleanly — preserve direct links with province/district/habitat/status on curated atlas!
   const explicitSource = searchParams.get('source');
@@ -335,6 +346,306 @@ export function ExplorePage() {
     occurrenceParam,
   ].filter(Boolean).length;
 
+  const currentUrl = typeof window !== 'undefined' ? window.location.href : 'https://pakistan-biodiversity-atlas.local/explore';
+
+  const handleExportChecklistCsv = () => {
+    exportCsv(
+      'pakistan-verified-species-registry.csv',
+      [
+        'gbifKey',
+        'scientificName',
+        'authorship',
+        'commonName',
+        'group',
+        'kingdom',
+        'phylum',
+        'class',
+        'order',
+        'family',
+        'genus',
+        'occurrenceCountPK',
+        'isCurated',
+        'conservationStatus',
+      ],
+      filteredChecklist.map((item) => [
+        item.gbifKey ?? '',
+        item.scientificName,
+        item.authorship ?? '',
+        item.commonName,
+        item.groupLabel,
+        item.kingdom,
+        item.phylum,
+        item.className,
+        item.order,
+        item.family,
+        item.genus,
+        item.occurrenceCountPK ?? '',
+        item.isCurated ? 'yes' : 'no',
+        item.conservationStatus ?? '',
+      ]),
+    );
+  };
+
+  const handleExportChecklistJson = () => {
+    exportJson('pakistan-verified-species-registry.json', {
+      exportedAt: new Date().toISOString(),
+      recordCount: filteredChecklist.length,
+      filters: { q: qParam, kingdom: kingdomParam, group: groupParam, family: familyParam },
+      records: filteredChecklist,
+    });
+  };
+
+  const handleExportCuratedCsv = () => {
+    exportCsv(
+      'pakistan-curated-monographs.csv',
+      [
+        'slug',
+        'commonName',
+        'scientificName',
+        'authority',
+        'group',
+        'kingdom',
+        'phylum',
+        'class',
+        'order',
+        'family',
+        'genus',
+        'conservationStatus',
+        'occurrenceStatus',
+        'provinces',
+        'southPunjabDistricts',
+        'habitats',
+      ],
+      filteredSpecies.map((s) => [
+        s.slug,
+        s.commonName,
+        s.scientificName,
+        s.taxonomy.authority ?? '',
+        s.group,
+        s.taxonomy.kingdom,
+        s.taxonomy.phylumOrDivision,
+        s.taxonomy.className,
+        s.taxonomy.order,
+        s.taxonomy.family,
+        s.taxonomy.genus,
+        s.conservationStatus,
+        s.occurrenceStatus,
+        s.provinces.map((p) => PROVINCE_LABELS[p]).join('; '),
+        s.southPunjabDistricts.join('; '),
+        s.habitats.join('; '),
+      ]),
+    );
+  };
+
+  const handleExportCuratedDwc = () => {
+    exportDarwinCoreTsv(
+      'pakistan-curated-monographs-dwc.tsv',
+      [
+        'occurrenceID',
+        'basisOfRecord',
+        'scientificName',
+        'vernacularName',
+        'kingdom',
+        'phylum',
+        'class',
+        'order',
+        'family',
+        'genus',
+        'countryCode',
+        'stateProvince',
+        'county',
+        'locality',
+        'decimalLatitude',
+        'decimalLongitude',
+        'occurrenceRemarks',
+      ],
+      filteredSpecies.flatMap((s) =>
+        s.documentedSites.length > 0
+          ? s.documentedSites.map((site, idx) => [
+              `pba:${s.slug}:site-${idx + 1}`,
+              'MaterialCitation',
+              s.scientificName,
+              s.commonName,
+              s.taxonomy.kingdom,
+              s.taxonomy.phylumOrDivision,
+              s.taxonomy.className,
+              s.taxonomy.order,
+              s.taxonomy.family,
+              s.taxonomy.genus,
+              'PK',
+              PROVINCE_LABELS[site.province],
+              site.district ?? '',
+              site.label,
+              site.lat,
+              site.lng,
+              site.sourceNote ?? '',
+            ])
+          : [
+              [
+                `pba:${s.slug}`,
+                'MaterialCitation',
+                s.scientificName,
+                s.commonName,
+                s.taxonomy.kingdom,
+                s.taxonomy.phylumOrDivision,
+                s.taxonomy.className,
+                s.taxonomy.order,
+                s.taxonomy.family,
+                s.taxonomy.genus,
+                'PK',
+                s.provinces.map((p) => PROVINCE_LABELS[p]).join('; '),
+                s.southPunjabDistricts.join('; '),
+                '',
+                '',
+                '',
+                s.occurrenceStatus,
+              ],
+            ],
+      ),
+    );
+  };
+
+  const handleExportCuratedGeoJson = () => {
+    const points: GeoJsonPointFeature[] = filteredSpecies.flatMap((s) =>
+      s.documentedSites.map((site) => ({
+        lat: site.lat,
+        lng: site.lng,
+        properties: {
+          commonName: s.commonName,
+          scientificName: s.scientificName,
+          group: s.group,
+          conservationStatus: s.conservationStatus,
+          occurrenceStatus: s.occurrenceStatus,
+          province: PROVINCE_LABELS[site.province],
+          district: site.district ?? '',
+          locality: site.label,
+          sourceNote: site.sourceNote ?? '',
+        },
+      })),
+    );
+    exportGeoJson('pakistan-curated-monographs.geojson', points);
+  };
+
+  const handleExportGbifCsv = () => {
+    const rows = gbifData?.results ?? [];
+    exportCsv(
+      'gbif-pakistan-vouchers.csv',
+      [
+        'gbifKey',
+        'scientificName',
+        'kingdom',
+        'phylum',
+        'class',
+        'order',
+        'family',
+        'genus',
+        'stateProvince',
+        'locality',
+        'decimalLatitude',
+        'decimalLongitude',
+        'eventDate',
+        'basisOfRecord',
+        'institutionCode',
+        'qualityLevel',
+        'qualityIssues',
+      ],
+      rows.map((occ) => {
+        const audit = auditVoucherQuality(occ);
+        return [
+          occ.key,
+          occ.acceptedScientificName || occ.scientificName,
+          occ.kingdom ?? '',
+          occ.phylum ?? '',
+          occ.class ?? '',
+          occ.order ?? '',
+          occ.family ?? '',
+          occ.genus ?? '',
+          occ.stateProvince ?? '',
+          occ.locality ?? '',
+          occ.decimalLatitude ?? '',
+          occ.decimalLongitude ?? '',
+          occ.eventDate ? occ.eventDate.slice(0, 10) : occ.year ?? '',
+          occ.basisOfRecord ?? '',
+          occ.institutionCode ?? '',
+          audit.level,
+          audit.issues.join('; '),
+        ];
+      }),
+    );
+  };
+
+  const handleExportGbifDwc = () => {
+    const rows = gbifData?.results ?? [];
+    exportDarwinCoreTsv(
+      'gbif-pakistan-vouchers-dwc.tsv',
+      [
+        'gbifID',
+        'scientificName',
+        'kingdom',
+        'phylum',
+        'class',
+        'order',
+        'family',
+        'genus',
+        'countryCode',
+        'stateProvince',
+        'locality',
+        'decimalLatitude',
+        'decimalLongitude',
+        'eventDate',
+        'basisOfRecord',
+        'institutionCode',
+        'occurrenceRemarks',
+      ],
+      rows.map((occ) => {
+        const audit = auditVoucherQuality(occ);
+        return [
+          occ.key,
+          occ.acceptedScientificName || occ.scientificName,
+          occ.kingdom ?? '',
+          occ.phylum ?? '',
+          occ.class ?? '',
+          occ.order ?? '',
+          occ.family ?? '',
+          occ.genus ?? '',
+          'PK',
+          occ.stateProvince ?? '',
+          occ.locality ?? '',
+          occ.decimalLatitude ?? '',
+          occ.decimalLongitude ?? '',
+          occ.eventDate ? occ.eventDate.slice(0, 10) : occ.year ?? '',
+          occ.basisOfRecord ?? '',
+          occ.institutionCode ?? '',
+          audit.issues.length > 0 ? `Audit (${audit.level}): ${audit.issues.join('; ')}` : 'Audit: Clean',
+        ];
+      }),
+    );
+  };
+
+  const handleExportGbifGeoJson = () => {
+    const points: GeoJsonPointFeature[] = (gbifData?.results ?? [])
+      .filter((occ) => occ.decimalLatitude != null && occ.decimalLongitude != null)
+      .map((occ) => {
+        const audit = auditVoucherQuality(occ);
+        return {
+          lat: occ.decimalLatitude!,
+          lng: occ.decimalLongitude!,
+          properties: {
+            gbifKey: occ.key,
+            scientificName: occ.acceptedScientificName || occ.scientificName,
+            stateProvince: occ.stateProvince ?? '',
+            locality: occ.locality ?? '',
+            eventDate: occ.eventDate ? occ.eventDate.slice(0, 10) : String(occ.year ?? ''),
+            basisOfRecord: formatBasisOfRecord(occ.basisOfRecord),
+            qualityLevel: audit.level,
+            qualityIssues: audit.issues.join('; '),
+            gbifUrl: `https://www.gbif.org/occurrence/${occ.key}`,
+          },
+        };
+      });
+    exportGeoJson('gbif-pakistan-vouchers.geojson', points);
+  };
+
   const CuratedFilterPanel = (
     <div className="space-y-5">
       <div className="flex items-center justify-between">
@@ -547,7 +858,7 @@ export function ExplorePage() {
           </div>
 
           <div>
-            <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-[#e6e0d5] dark:border-[#242d27]">
+            <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-[#e6e0d5] dark:border-[#242d27]">
               <p className="text-sm text-[#4a514c] dark:text-[#aeb6b0]">
                 <span className="font-mono font-medium tabular-nums text-[#1c201d] dark:text-[#eeede7]">
                   {filteredChecklist.length}
@@ -555,18 +866,64 @@ export function ExplorePage() {
                 verified Pakistan species (page {safeChecklistPage} of {checklistTotalPages})
               </p>
 
-              <select
-                aria-label="Sort verified registry"
-                value={sortParam}
-                onChange={(e) => updateParam('sort', e.target.value)}
-                className="px-3 py-1.5 text-xs bg-white dark:bg-[#171c19] border border-[#d4ccbe] dark:border-[#2e3832] text-[#1c201d] dark:text-[#ecebe5]"
-              >
-                <option value="records-desc">Most recorded in Pakistan</option>
-                <option value="scientific-asc">Scientific name (A–Z)</option>
-                <option value="name-asc">Common / display name (A–Z)</option>
-                <option value="family-asc">Taxonomic family (A–Z)</option>
-              </select>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleExportChecklistCsv}
+                  disabled={filteredChecklist.length === 0}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs border border-[#d4ccbe] dark:border-[#2e3832] bg-white dark:bg-[#171c19] text-[#1c201d] dark:text-[#ecebe5] hover:border-[#173326] disabled:opacity-40 cursor-pointer"
+                >
+                  <Download className="w-3 h-3" aria-hidden="true" />
+                  <span>CSV</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleExportChecklistJson}
+                  disabled={filteredChecklist.length === 0}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs border border-[#d4ccbe] dark:border-[#2e3832] bg-white dark:bg-[#171c19] text-[#1c201d] dark:text-[#ecebe5] hover:border-[#173326] disabled:opacity-40 cursor-pointer"
+                >
+                  <Download className="w-3 h-3" aria-hidden="true" />
+                  <span>JSON</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowCitePanel((v) => !v)}
+                  className={`inline-flex items-center gap-1 px-2.5 py-1.5 text-xs border cursor-pointer ${
+                    showCitePanel
+                      ? 'border-[#173326] bg-[#173326] text-white'
+                      : 'border-[#d4ccbe] dark:border-[#2e3832] bg-white dark:bg-[#171c19] text-[#1c201d] dark:text-[#ecebe5] hover:border-[#173326]'
+                  }`}
+                >
+                  <BookOpen className="w-3 h-3" aria-hidden="true" />
+                  <span>Cite view</span>
+                </button>
+
+                <select
+                  aria-label="Sort verified registry"
+                  value={sortParam}
+                  onChange={(e) => updateParam('sort', e.target.value)}
+                  className="px-3 py-1.5 text-xs bg-white dark:bg-[#171c19] border border-[#d4ccbe] dark:border-[#2e3832] text-[#1c201d] dark:text-[#ecebe5]"
+                >
+                  <option value="records-desc">Most recorded in Pakistan</option>
+                  <option value="scientific-asc">Scientific name (A–Z)</option>
+                  <option value="name-asc">Common / display name (A–Z)</option>
+                  <option value="family-asc">Taxonomic family (A–Z)</option>
+                </select>
+              </div>
             </div>
+
+            {showCitePanel && (
+              <div className="mt-4">
+                <CitationPanel
+                  heading="Cite this filtered registry view"
+                  citations={generateDatasetCitation(
+                    `Verified Pakistan Species Registry${groupParam ? ` — ${groupParam}` : ''}${familyParam ? ` — ${familyParam}` : ''}`,
+                    filteredChecklist.length,
+                    currentUrl,
+                  )}
+                />
+              </div>
+            )}
 
             {paginatedChecklist.length === 0 ? (
               <div className="py-16 text-center text-sm text-[#5b625d] dark:text-[#9ca59f]">
@@ -708,7 +1065,35 @@ export function ExplorePage() {
                     : ''}
               </p>
 
-              <div className="flex items-center gap-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleExportCuratedCsv}
+                  disabled={filteredSpecies.length === 0}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs border border-[#d4ccbe] dark:border-[#2e3832] bg-white dark:bg-[#171c19] text-[#1c201d] dark:text-[#ecebe5] hover:border-[#173326] disabled:opacity-40 cursor-pointer"
+                >
+                  <Download className="w-3 h-3" aria-hidden="true" />
+                  <span>CSV</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleExportCuratedDwc}
+                  disabled={filteredSpecies.length === 0}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs border border-[#d4ccbe] dark:border-[#2e3832] bg-white dark:bg-[#171c19] text-[#1c201d] dark:text-[#ecebe5] hover:border-[#173326] disabled:opacity-40 cursor-pointer"
+                >
+                  <Download className="w-3 h-3" aria-hidden="true" />
+                  <span>DwC TSV</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleExportCuratedGeoJson}
+                  disabled={filteredSpecies.length === 0}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs border border-[#d4ccbe] dark:border-[#2e3832] bg-white dark:bg-[#171c19] text-[#1c201d] dark:text-[#ecebe5] hover:border-[#173326] disabled:opacity-40 cursor-pointer"
+                >
+                  <Download className="w-3 h-3" aria-hidden="true" />
+                  <span>GeoJSON</span>
+                </button>
+
                 <select
                   aria-label="Sort curated profiles"
                   value={sortParam}
@@ -800,9 +1185,44 @@ export function ExplorePage() {
               </p>
             </div>
             {gbifData && !gbifLoading && (
-              <span className="text-xs font-mono tabular-nums text-[#4a514c] dark:text-[#aeb6b0]">
-                {gbifData.count.toLocaleString()} matching vouchers
-              </span>
+              <div className="flex flex-wrap items-center gap-2.5">
+                <span className="text-xs font-mono tabular-nums text-[#4a514c] dark:text-[#aeb6b0]">
+                  {gbifData.count.toLocaleString()} matching vouchers
+                </span>
+                <button
+                  type="button"
+                  onClick={handleExportGbifCsv}
+                  disabled={gbifData.results.length === 0}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 text-xs border border-[#d4ccbe] dark:border-[#2e3832] bg-white dark:bg-[#171c19] text-[#1c201d] dark:text-[#ecebe5] hover:border-[#173326] disabled:opacity-40 cursor-pointer"
+                >
+                  <Download className="w-3 h-3" aria-hidden="true" />
+                  <span>CSV</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleExportGbifDwc}
+                  disabled={gbifData.results.length === 0}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 text-xs border border-[#d4ccbe] dark:border-[#2e3832] bg-white dark:bg-[#171c19] text-[#1c201d] dark:text-[#ecebe5] hover:border-[#173326] disabled:opacity-40 cursor-pointer"
+                >
+                  <Download className="w-3 h-3" aria-hidden="true" />
+                  <span>DwC TSV</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleExportGbifGeoJson}
+                  disabled={gbifData.results.length === 0}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 text-xs border border-[#d4ccbe] dark:border-[#2e3832] bg-white dark:bg-[#171c19] text-[#1c201d] dark:text-[#ecebe5] hover:border-[#173326] disabled:opacity-40 cursor-pointer"
+                >
+                  <Download className="w-3 h-3" aria-hidden="true" />
+                  <span>GeoJSON</span>
+                </button>
+                <Link
+                  to="/analytics"
+                  className="text-xs font-medium text-[#173326] dark:text-[#a3cab3] underline underline-offset-4 whitespace-nowrap ml-1"
+                >
+                  Inspect Pakistan sampling bias
+                </Link>
+              </div>
             )}
           </div>
 
@@ -843,48 +1263,68 @@ export function ExplorePage() {
                       <th className="py-3 pr-4">Locality / Province</th>
                       <th className="py-3 pr-4">Coordinates</th>
                       <th className="py-3 pr-4">Date &amp; basis</th>
+                      <th className="py-3 pr-4">Quality</th>
                       <th className="py-3">Source</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#e6e0d5] dark:divide-[#242d27] text-xs">
-                    {gbifData.results.map((occ) => (
-                      <tr key={occ.key} className="hover:bg-[#f4f0e8]/60 dark:hover:bg-[#19201c]">
-                        <td className="py-3 pr-4">
-                          <span className="font-serif italic text-sm text-[#1c201d] dark:text-[#eeede7]">
-                            {occ.acceptedScientificName || occ.scientificName}
-                          </span>
-                          {occ.vernacularName && (
-                            <div className="text-[#5d645f] dark:text-[#98a19b]">{occ.vernacularName}</div>
-                          )}
-                        </td>
-                        <td className="py-3 pr-4 text-[#4f5651] dark:text-[#aeb6b0] max-w-[300px]">
-                          <div className="font-mono text-[11px] leading-relaxed">
-                            {[occ.kingdom, occ.phylum, occ.class, occ.order, occ.family, occ.genus]
-                              .filter(Boolean)
-                              .join(' › ') || 'Unclassified'}
-                          </div>
-                        </td>
-                        <td className="py-3 pr-4 text-[#4f5651] dark:text-[#aeb6b0] max-w-[220px]">
-                          <div className="truncate">{occ.locality || 'Locality unrecorded'}</div>
-                          <div className="text-[#6c736e] dark:text-[#8c958f]">{occ.stateProvince || 'Pakistan'}</div>
-                        </td>
-                        <td className="py-3 pr-4 font-mono tabular-nums text-[#4a514c] dark:text-[#a8b0aa] whitespace-nowrap">
-                          {occ.decimalLatitude != null && occ.decimalLongitude != null
-                            ? `${occ.decimalLatitude.toFixed(3)}°N, ${occ.decimalLongitude.toFixed(3)}°E`
-                            : 'Data unavailable'}
-                        </td>
-                        <td className="py-3 pr-4 text-[#4f5651] dark:text-[#aeb6b0] whitespace-nowrap">
-                          <div className="font-mono tabular-nums">{occ.eventDate ? occ.eventDate.slice(0, 10) : occ.year ?? 'Undated'}</div>
-                          <div className="text-[#6c736e] dark:text-[#8c958f]">{formatBasisOfRecord(occ.basisOfRecord)}</div>
-                        </td>
-                        <td className="py-3 whitespace-nowrap">
-                          <a href={`https://www.gbif.org/occurrence/${occ.key}`} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-[#173326] dark:text-[#a3cab3] hover:underline">
-                            <span>GBIF</span>
-                            <ExternalLink className="w-3 h-3" />
-                          </a>
-                        </td>
-                      </tr>
-                    ))}
+                    {gbifData.results.map((occ) => {
+                      const audit = auditVoucherQuality(occ);
+                      const auditColor =
+                        audit.level === 'Clean'
+                          ? 'text-emerald-800 dark:text-emerald-400'
+                          : audit.level === 'Caution'
+                            ? 'text-[#8a4d1e] dark:text-[#e0a26c]'
+                            : 'text-red-800 dark:text-red-300';
+                      return (
+                        <tr key={occ.key} className="hover:bg-[#f4f0e8]/60 dark:hover:bg-[#19201c]">
+                          <td className="py-3 pr-4">
+                            <span className="font-serif italic text-sm text-[#1c201d] dark:text-[#eeede7]">
+                              {occ.acceptedScientificName || occ.scientificName}
+                            </span>
+                            {occ.vernacularName && (
+                              <div className="text-[#5d645f] dark:text-[#98a19b]">{occ.vernacularName}</div>
+                            )}
+                          </td>
+                          <td className="py-3 pr-4 text-[#4f5651] dark:text-[#aeb6b0] max-w-[260px]">
+                            <div className="font-mono text-[11px] leading-relaxed">
+                              {[occ.kingdom, occ.phylum, occ.class, occ.order, occ.family, occ.genus]
+                                .filter(Boolean)
+                                .join(' › ') || 'Unclassified'}
+                            </div>
+                          </td>
+                          <td className="py-3 pr-4 text-[#4f5651] dark:text-[#aeb6b0] max-w-[200px]">
+                            <div className="truncate">{occ.locality || 'Locality unrecorded'}</div>
+                            <div className="text-[#6c736e] dark:text-[#8c958f]">{occ.stateProvince || 'Pakistan'}</div>
+                          </td>
+                          <td className="py-3 pr-4 font-mono tabular-nums text-[#4a514c] dark:text-[#a8b0aa] whitespace-nowrap">
+                            {occ.decimalLatitude != null && occ.decimalLongitude != null
+                              ? `${occ.decimalLatitude.toFixed(3)}°N, ${occ.decimalLongitude.toFixed(3)}°E`
+                              : 'Data unavailable'}
+                          </td>
+                          <td className="py-3 pr-4 text-[#4f5651] dark:text-[#aeb6b0] whitespace-nowrap">
+                            <div className="font-mono tabular-nums">{occ.eventDate ? occ.eventDate.slice(0, 10) : occ.year ?? 'Undated'}</div>
+                            <div className="text-[#6c736e] dark:text-[#8c958f]">{formatBasisOfRecord(occ.basisOfRecord)}</div>
+                          </td>
+                          <td className="py-3 pr-4 max-w-[180px]">
+                            <span className={`font-medium ${auditColor}`}>
+                              {audit.level}
+                            </span>
+                            {audit.issues.length > 0 && (
+                              <span className="text-[#646b66] dark:text-[#8f9892]">
+                                {' '}· {audit.issues.join(', ')}
+                              </span>
+                            )}
+                          </td>
+                          <td className="py-3 whitespace-nowrap">
+                            <a href={`https://www.gbif.org/occurrence/${occ.key}`} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-[#173326] dark:text-[#a3cab3] hover:underline">
+                              <span>GBIF</span>
+                              <ExternalLink className="w-3 h-3" />
+                            </a>
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>

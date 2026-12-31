@@ -1,3 +1,4 @@
+import { Download } from 'lucide-react';
 import { useMemo } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Breadcrumb } from '../components/Breadcrumb';
@@ -6,7 +7,12 @@ import { SpeciesCard } from '../components/SpeciesCard';
 import { ECOSYSTEMS } from '../data/ecosystems';
 import { KEY_PROTECTED_AREAS, SOUTH_PUNJAB_DISTRICTS } from '../data/locations';
 import { ALL_GROUPS, ALL_HABITATS, ALL_SPECIES } from '../data/species';
-import type { HabitatType } from '../types/biodiversity';
+import { PROVINCE_LABELS, type HabitatType } from '../types/biodiversity';
+import {
+  exportCsv,
+  exportGeoJson,
+  type GeoJsonPointFeature,
+} from '../utils/exportAndCitation';
 
 export function SouthPunjabPage() {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -80,6 +86,68 @@ export function SouthPunjabPage() {
     return [...distMarkers, ...paMarkers];
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedDistrict, southPunjabProtectedAreas]);
+
+  const handleExportCsv = () => {
+    const scope = selectedDistrict ? selectedDistrict.name.toLowerCase().replace(/\s+/g, '-') : 'all-districts';
+    exportCsv(
+      `south-punjab-species-${scope}.csv`,
+      [
+        'slug',
+        'commonName',
+        'scientificName',
+        'group',
+        'kingdom',
+        'order',
+        'family',
+        'conservationStatus',
+        'occurrenceStatus',
+        'southPunjabDistricts',
+        'habitats',
+      ],
+      matchingSpecies.map((s) => [
+        s.slug,
+        s.commonName,
+        s.scientificName,
+        s.group,
+        s.taxonomy.kingdom,
+        s.taxonomy.order,
+        s.taxonomy.family,
+        s.conservationStatus,
+        s.occurrenceStatus,
+        s.southPunjabDistricts.join('; '),
+        s.habitats.join('; '),
+      ]),
+    );
+  };
+
+  const handleExportGeoJson = () => {
+    const scope = selectedDistrict ? selectedDistrict.name.toLowerCase().replace(/\s+/g, '-') : 'all-districts';
+    const districtNameSet = new Set(SOUTH_PUNJAB_DISTRICTS.map((d) => d.name.toLowerCase()));
+    const points: GeoJsonPointFeature[] = matchingSpecies.flatMap((s) =>
+      s.documentedSites
+        .filter((site) => {
+          if (selectedDistrict) {
+            return site.district?.toLowerCase() === selectedDistrict.name.toLowerCase();
+          }
+          return site.district ? districtNameSet.has(site.district.toLowerCase()) : site.province === 'punjab';
+        })
+        .map((site) => ({
+          lat: site.lat,
+          lng: site.lng,
+          properties: {
+            commonName: s.commonName,
+            scientificName: s.scientificName,
+            group: s.group,
+            conservationStatus: s.conservationStatus,
+            province: PROVINCE_LABELS[site.province],
+            district: site.district ?? '',
+            locality: site.label,
+            sourceNote: site.sourceNote ?? '',
+          },
+        })),
+    );
+    exportGeoJson(`south-punjab-species-${scope}.geojson`, points);
+  };
 
   return (
     <div className="max-w-[1380px] mx-auto px-5 md:px-8 py-10 md:py-12">
@@ -250,6 +318,25 @@ export function SouthPunjabPage() {
                 </option>
               ))}
             </select>
+
+            <button
+              type="button"
+              onClick={handleExportCsv}
+              disabled={matchingSpecies.length === 0}
+              className="inline-flex items-center gap-1 px-2.5 py-2 text-xs border border-[#d4ccbe] dark:border-[#2e3832] bg-white dark:bg-[#171c19] text-[#1c201d] dark:text-[#ecebe5] hover:border-[#173326] disabled:opacity-40 cursor-pointer"
+            >
+              <Download className="w-3 h-3" aria-hidden="true" />
+              <span>CSV</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleExportGeoJson}
+              disabled={matchingSpecies.length === 0}
+              className="inline-flex items-center gap-1 px-2.5 py-2 text-xs border border-[#d4ccbe] dark:border-[#2e3832] bg-white dark:bg-[#171c19] text-[#1c201d] dark:text-[#ecebe5] hover:border-[#173326] disabled:opacity-40 cursor-pointer"
+            >
+              <Download className="w-3 h-3" aria-hidden="true" />
+              <span>GeoJSON</span>
+            </button>
           </div>
         </div>
 

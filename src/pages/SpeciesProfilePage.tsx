@@ -1,7 +1,8 @@
-import { AlertCircle, ExternalLink, Loader2 } from 'lucide-react';
+import { AlertCircle, Download, ExternalLink, Loader2 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { Breadcrumb } from '../components/Breadcrumb';
+import { CitationPanel } from '../components/CitationPanel';
 import { ConservationLabel } from '../components/ConservationLabel';
 import { PakistanMap, type MapMarkerPoint } from '../components/PakistanMap';
 import { SpeciesCard } from '../components/SpeciesCard';
@@ -9,12 +10,19 @@ import { SpecimenMedia } from '../components/SpecimenMedia';
 import { getGbifEntryByKey, type GbifChecklistEntry } from '../data/gbifRegistry';
 import { SCIENTIFIC_SOURCES } from '../data/sources';
 import { ALL_SPECIES, getSpeciesBySlug } from '../data/species';
+import { auditVoucherQuality } from '../services/gbifAnalyticsService';
 import {
   fetchGbifOccurrencesForSpecies,
   formatBasisOfRecord,
   type GbifSearchResponse,
 } from '../services/gbifService';
 import { PROVINCE_LABELS, type SpeciesRecord } from '../types/biodiversity';
+import {
+  exportDarwinCoreTsv,
+  exportGeoJson,
+  generateSpeciesCitations,
+  type GeoJsonPointFeature,
+} from '../utils/exportAndCitation';
 import { pushRecentSpeciesSlug } from '../utils/storage';
 
 function GbifChecklistProfileView({ entry }: { entry: GbifChecklistEntry }) {
@@ -132,6 +140,90 @@ function GbifChecklistProfileView({ entry }: { entry: GbifChecklistEntry }) {
     return Array.from(set);
   }, [gbifState.data]);
 
+  const handleExportGeoJson = () => {
+    const points: GeoJsonPointFeature[] = (gbifState.data?.results ?? [])
+      .filter((r) => r.decimalLatitude != null && r.decimalLongitude != null)
+      .map((r) => {
+        const audit = auditVoucherQuality(r);
+        return {
+          lat: r.decimalLatitude!,
+          lng: r.decimalLongitude!,
+          properties: {
+            gbifKey: r.key,
+            scientificName: entry.canonicalName,
+            stateProvince: r.stateProvince ?? '',
+            locality: r.locality ?? '',
+            eventDate: r.eventDate ? r.eventDate.slice(0, 10) : String(r.year ?? ''),
+            basisOfRecord: formatBasisOfRecord(r.basisOfRecord),
+            qualityLevel: audit.level,
+            qualityIssues: audit.issues.join('; '),
+            gbifUrl: `https://www.gbif.org/occurrence/${r.key}`,
+          },
+        };
+      });
+    exportGeoJson(`${entry.canonicalName.toLowerCase().replace(/\s+/g, '-')}-gbif.geojson`, points);
+  };
+
+  const handleExportDwc = () => {
+    exportDarwinCoreTsv(
+      `${entry.canonicalName.toLowerCase().replace(/\s+/g, '-')}-dwc.tsv`,
+      [
+        'gbifID',
+        'scientificName',
+        'kingdom',
+        'phylum',
+        'class',
+        'order',
+        'family',
+        'genus',
+        'countryCode',
+        'stateProvince',
+        'locality',
+        'decimalLatitude',
+        'decimalLongitude',
+        'eventDate',
+        'basisOfRecord',
+        'institutionCode',
+        'occurrenceRemarks',
+      ],
+      (gbifState.data?.results ?? []).map((r) => {
+        const audit = auditVoucherQuality(r);
+        return [
+          r.key,
+          entry.canonicalName,
+          entry.kingdom,
+          entry.phylum,
+          entry.className,
+          entry.order,
+          entry.family,
+          entry.genus,
+          'PK',
+          r.stateProvince ?? '',
+          r.locality ?? '',
+          r.decimalLatitude ?? '',
+          r.decimalLongitude ?? '',
+          r.eventDate ? r.eventDate.slice(0, 10) : r.year ?? '',
+          r.basisOfRecord ?? '',
+          r.institutionCode ?? '',
+          audit.issues.length > 0 ? `Audit (${audit.level}): ${audit.issues.join('; ')}` : 'Audit: Clean',
+        ];
+      }),
+    );
+  };
+
+  const profileUrl =
+    typeof window !== 'undefined'
+      ? window.location.href
+      : `https://pakistan-biodiversity-atlas.local/species/gbif-${entry.gbifKey}`;
+  const citations = generateSpeciesCitations({
+    title: entry.commonName || entry.canonicalName,
+    scientificName: entry.canonicalName,
+    authorship: entry.authorship,
+    gbifKey: entry.gbifKey,
+    url: profileUrl,
+    isCurated: false,
+  });
+
   return (
     <article className="max-w-[1380px] mx-auto px-5 md:px-8 py-10 md:py-12">
       <Breadcrumb
@@ -227,12 +319,34 @@ function GbifChecklistProfileView({ entry }: { entry: GbifChecklistEntry }) {
                   Live georeferenced coordinates fetched from api.gbif.org for {entry.canonicalName}.
                 </p>
               </div>
-              {gbifState.loading && (
-                <span className="inline-flex items-center gap-1.5 text-xs text-[#545b56] dark:text-[#9fa8a2]">
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  Loading coordinates...
-                </span>
-              )}
+              <div className="flex flex-wrap items-center gap-2">
+                {gbifState.loading && (
+                  <span className="inline-flex items-center gap-1.5 text-xs text-[#545b56] dark:text-[#9fa8a2]">
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    Loading coordinates...
+                  </span>
+                )}
+                {gbifState.data && gbifState.data.results.length > 0 && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={handleExportGeoJson}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 text-xs border border-[#d4ccbe] dark:border-[#2e3832] bg-white dark:bg-[#171c19] text-[#1c201d] dark:text-[#ecebe5] hover:border-[#173326] cursor-pointer"
+                    >
+                      <Download className="w-3 h-3" aria-hidden="true" />
+                      <span>GeoJSON</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleExportDwc}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 text-xs border border-[#d4ccbe] dark:border-[#2e3832] bg-white dark:bg-[#171c19] text-[#1c201d] dark:text-[#ecebe5] hover:border-[#173326] cursor-pointer"
+                    >
+                      <Download className="w-3 h-3" aria-hidden="true" />
+                      <span>DwC TSV</span>
+                    </button>
+                  </>
+                )}
+              </div>
             </div>
 
             <PakistanMap markers={mapMarkers} viewMode="pakistan" heightClass="h-[440px]" />
@@ -253,39 +367,57 @@ function GbifChecklistProfileView({ entry }: { entry: GbifChecklistEntry }) {
                       <th className="py-2 px-3">Locality / Province</th>
                       <th className="py-2 px-3">Coordinates</th>
                       <th className="py-2 px-3">Basis of record</th>
+                      <th className="py-2 px-3">Quality</th>
                       <th className="py-2 px-3">Link</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#ece7dc] dark:divide-[#232c27]">
-                    {gbifState.data.results.slice(0, 12).map((r) => (
-                      <tr key={r.key}>
-                        <td className="py-2 px-3 font-mono tabular-nums whitespace-nowrap">
-                          {r.eventDate ? r.eventDate.slice(0, 10) : r.year ?? 'Undated'}
-                        </td>
-                        <td className="py-2 px-3 max-w-[240px] truncate">
-                          {r.locality || r.stateProvince || 'Pakistan'}
-                        </td>
-                        <td className="py-2 px-3 font-mono tabular-nums whitespace-nowrap">
-                          {r.decimalLatitude != null && r.decimalLongitude != null
-                            ? `${r.decimalLatitude.toFixed(3)}°N, ${r.decimalLongitude.toFixed(3)}°E`
-                            : 'Unrecorded'}
-                        </td>
-                        <td className="py-2 px-3 whitespace-nowrap">
-                          {formatBasisOfRecord(r.basisOfRecord)}
-                        </td>
-                        <td className="py-2 px-3 whitespace-nowrap">
-                          <a
-                            href={`https://www.gbif.org/occurrence/${r.key}`}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1 text-[#173326] dark:text-[#a2c9b2] hover:underline"
-                          >
-                            <span>GBIF</span>
-                            <ExternalLink className="w-3 h-3" />
-                          </a>
-                        </td>
-                      </tr>
-                    ))}
+                    {gbifState.data.results.slice(0, 12).map((r) => {
+                      const audit = auditVoucherQuality(r);
+                      const auditColor =
+                        audit.level === 'Clean'
+                          ? 'text-emerald-800 dark:text-emerald-400'
+                          : audit.level === 'Caution'
+                            ? 'text-[#8a4d1e] dark:text-[#e0a26c]'
+                            : 'text-red-800 dark:text-red-300';
+                      return (
+                        <tr key={r.key}>
+                          <td className="py-2 px-3 font-mono tabular-nums whitespace-nowrap">
+                            {r.eventDate ? r.eventDate.slice(0, 10) : r.year ?? 'Undated'}
+                          </td>
+                          <td className="py-2 px-3 max-w-[200px] truncate">
+                            {r.locality || r.stateProvince || 'Pakistan'}
+                          </td>
+                          <td className="py-2 px-3 font-mono tabular-nums whitespace-nowrap">
+                            {r.decimalLatitude != null && r.decimalLongitude != null
+                              ? `${r.decimalLatitude.toFixed(3)}°N, ${r.decimalLongitude.toFixed(3)}°E`
+                              : 'Unrecorded'}
+                          </td>
+                          <td className="py-2 px-3 whitespace-nowrap">
+                            {formatBasisOfRecord(r.basisOfRecord)}
+                          </td>
+                          <td className="py-2 px-3 max-w-[160px]">
+                            <span className={`font-medium ${auditColor}`}>{audit.level}</span>
+                            {audit.issues.length > 0 && (
+                              <span className="text-[#646b66] dark:text-[#8f9892]">
+                                {' '}· {audit.issues.join(', ')}
+                              </span>
+                            )}
+                          </td>
+                          <td className="py-2 px-3 whitespace-nowrap">
+                            <a
+                              href={`https://www.gbif.org/occurrence/${r.key}`}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 text-[#173326] dark:text-[#a2c9b2] hover:underline"
+                            >
+                              <span>GBIF</span>
+                              <ExternalLink className="w-3 h-3" />
+                            </a>
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
@@ -388,6 +520,8 @@ function GbifChecklistProfileView({ entry }: { entry: GbifChecklistEntry }) {
               links).
             </p>
           </div>
+
+          <CitationPanel citations={citations} heading="Cite this species record" />
         </aside>
       </div>
     </article>
@@ -513,6 +647,127 @@ export function SpeciesProfilePage() {
     ['Genus', species.taxonomy.genus],
     ['Species', species.taxonomy.species],
   ];
+
+  const handleExportSpeciesGeoJson = () => {
+    const curatedPts: GeoJsonPointFeature[] = species.documentedSites.map((site) => ({
+      lat: site.lat,
+      lng: site.lng,
+      properties: {
+        source: 'curated-atlas',
+        commonName: species.commonName,
+        scientificName: species.scientificName,
+        province: PROVINCE_LABELS[site.province],
+        district: site.district ?? '',
+        locality: site.label,
+        sourceNote: site.sourceNote ?? '',
+      },
+    }));
+    const livePts: GeoJsonPointFeature[] = (gbifState.data?.results ?? [])
+      .filter((r) => r.decimalLatitude != null && r.decimalLongitude != null)
+      .map((r) => {
+        const audit = auditVoucherQuality(r);
+        return {
+          lat: r.decimalLatitude!,
+          lng: r.decimalLongitude!,
+          properties: {
+            source: 'gbif-live',
+            gbifKey: r.key,
+            commonName: species.commonName,
+            scientificName: species.scientificName,
+            stateProvince: r.stateProvince ?? '',
+            locality: r.locality ?? '',
+            eventDate: r.eventDate ? r.eventDate.slice(0, 10) : String(r.year ?? ''),
+            basisOfRecord: formatBasisOfRecord(r.basisOfRecord),
+            qualityLevel: audit.level,
+            qualityIssues: audit.issues.join('; '),
+          },
+        };
+      });
+    exportGeoJson(`${species.slug}-occurrences.geojson`, [...curatedPts, ...livePts]);
+  };
+
+  const handleExportSpeciesDwc = () => {
+    const curatedRows = species.documentedSites.map((site, idx) => [
+      `pba:${species.slug}:site-${idx + 1}`,
+      'MaterialCitation',
+      species.scientificName,
+      species.commonName,
+      species.taxonomy.kingdom,
+      species.taxonomy.phylumOrDivision,
+      species.taxonomy.className,
+      species.taxonomy.order,
+      species.taxonomy.family,
+      species.taxonomy.genus,
+      'PK',
+      PROVINCE_LABELS[site.province],
+      site.district ?? '',
+      site.label,
+      site.lat,
+      site.lng,
+      '',
+      site.sourceNote ?? '',
+    ]);
+    const liveRows = (gbifState.data?.results ?? []).map((r) => {
+      const audit = auditVoucherQuality(r);
+      return [
+        `gbif:${r.key}`,
+        r.basisOfRecord ?? '',
+        species.scientificName,
+        species.commonName,
+        species.taxonomy.kingdom,
+        species.taxonomy.phylumOrDivision,
+        species.taxonomy.className,
+        species.taxonomy.order,
+        species.taxonomy.family,
+        species.taxonomy.genus,
+        'PK',
+        r.stateProvince ?? '',
+        '',
+        r.locality ?? '',
+        r.decimalLatitude ?? '',
+        r.decimalLongitude ?? '',
+        r.eventDate ? r.eventDate.slice(0, 10) : r.year ?? '',
+        audit.issues.length > 0 ? `Audit (${audit.level}): ${audit.issues.join('; ')}` : 'Audit: Clean',
+      ];
+    });
+    exportDarwinCoreTsv(
+      `${species.slug}-occurrences-dwc.tsv`,
+      [
+        'occurrenceID',
+        'basisOfRecord',
+        'scientificName',
+        'vernacularName',
+        'kingdom',
+        'phylum',
+        'class',
+        'order',
+        'family',
+        'genus',
+        'countryCode',
+        'stateProvince',
+        'county',
+        'locality',
+        'decimalLatitude',
+        'decimalLongitude',
+        'eventDate',
+        'occurrenceRemarks',
+      ],
+      [...curatedRows, ...liveRows],
+    );
+  };
+
+  const curatedProfileUrl =
+    typeof window !== 'undefined'
+      ? window.location.href
+      : `https://pakistan-biodiversity-atlas.local/species/${species.slug}`;
+  const curatedCitations = generateSpeciesCitations({
+    title: species.commonName,
+    scientificName: species.scientificName,
+    authorship: species.taxonomy.authority,
+    url: curatedProfileUrl,
+    isCurated: true,
+    lastVerified: species.lastVerified,
+  });
 
   return (
     <article className="max-w-[1380px] mx-auto px-5 md:px-8 py-10 md:py-12">
@@ -648,17 +903,39 @@ export function SpeciesProfilePage() {
                   Plots verified regional reference sites alongside live GBIF coordinates (country=PK).
                 </p>
               </div>
-              {gbifState.loading && (
-                <span className="inline-flex items-center gap-1.5 text-xs text-[#545b56] dark:text-[#9fa8a2]">
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  Querying GBIF...
-                </span>
-              )}
-              {!gbifState.loading && gbifState.data && (
-                <span className="text-xs font-mono tabular-nums text-[#4a514c] dark:text-[#a8b0aa]">
-                  {gbifState.data.count.toLocaleString()} GBIF records in Pakistan
-                </span>
-              )}
+              <div className="flex flex-wrap items-center gap-2">
+                {gbifState.loading && (
+                  <span className="inline-flex items-center gap-1.5 text-xs text-[#545b56] dark:text-[#9fa8a2]">
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    Querying GBIF...
+                  </span>
+                )}
+                {!gbifState.loading && gbifState.data && (
+                  <span className="text-xs font-mono tabular-nums text-[#4a514c] dark:text-[#a8b0aa]">
+                    {gbifState.data.count.toLocaleString()} GBIF records in Pakistan
+                  </span>
+                )}
+                {(species.documentedSites.length > 0 || (gbifState.data?.results.length ?? 0) > 0) && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={handleExportSpeciesGeoJson}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 text-xs border border-[#d4ccbe] dark:border-[#2e3832] bg-white dark:bg-[#171c19] text-[#1c201d] dark:text-[#ecebe5] hover:border-[#173326] cursor-pointer"
+                    >
+                      <Download className="w-3 h-3" aria-hidden="true" />
+                      <span>GeoJSON</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleExportSpeciesDwc}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 text-xs border border-[#d4ccbe] dark:border-[#2e3832] bg-white dark:bg-[#171c19] text-[#1c201d] dark:text-[#ecebe5] hover:border-[#173326] cursor-pointer"
+                    >
+                      <Download className="w-3 h-3" aria-hidden="true" />
+                      <span>DwC TSV</span>
+                    </button>
+                  </>
+                )}
+              </div>
             </div>
 
             <PakistanMap markers={mapMarkers} viewMode="pakistan" heightClass="h-[420px]" />
@@ -679,30 +956,48 @@ export function SpeciesProfilePage() {
                       <th className="py-2 px-3">Locality</th>
                       <th className="py-2 px-3">Coordinates</th>
                       <th className="py-2 px-3">Basis</th>
+                      <th className="py-2 px-3">Quality</th>
                       <th className="py-2 px-3">Record</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#ece7dc] dark:divide-[#232c27]">
-                    {gbifState.data.results.slice(0, 8).map((r) => (
-                      <tr key={r.key}>
-                        <td className="py-2 px-3 font-mono tabular-nums whitespace-nowrap">
-                          {r.eventDate ? r.eventDate.slice(0, 10) : r.year ?? 'Undated'}
-                        </td>
-                        <td className="py-2 px-3 max-w-[200px] truncate">{r.locality || r.stateProvince || 'Pakistan'}</td>
-                        <td className="py-2 px-3 font-mono tabular-nums whitespace-nowrap">
-                          {r.decimalLatitude != null && r.decimalLongitude != null
-                            ? `${r.decimalLatitude.toFixed(3)}°N, ${r.decimalLongitude.toFixed(3)}°E`
-                            : 'Unrecorded'}
-                        </td>
-                        <td className="py-2 px-3 whitespace-nowrap">{formatBasisOfRecord(r.basisOfRecord)}</td>
-                        <td className="py-2 px-3 whitespace-nowrap">
-                          <a href={`https://www.gbif.org/occurrence/${r.key}`} target="_blank" rel="noopener noreferrer" className="text-[#173326] dark:text-[#a2c9b2] hover:underline inline-flex items-center gap-1">
-                            <span>View</span>
-                            <ExternalLink className="w-3 h-3" />
-                          </a>
-                        </td>
-                      </tr>
-                    ))}
+                    {gbifState.data.results.slice(0, 8).map((r) => {
+                      const audit = auditVoucherQuality(r);
+                      const auditColor =
+                        audit.level === 'Clean'
+                          ? 'text-emerald-800 dark:text-emerald-400'
+                          : audit.level === 'Caution'
+                            ? 'text-[#8a4d1e] dark:text-[#e0a26c]'
+                            : 'text-red-800 dark:text-red-300';
+                      return (
+                        <tr key={r.key}>
+                          <td className="py-2 px-3 font-mono tabular-nums whitespace-nowrap">
+                            {r.eventDate ? r.eventDate.slice(0, 10) : r.year ?? 'Undated'}
+                          </td>
+                          <td className="py-2 px-3 max-w-[180px] truncate">{r.locality || r.stateProvince || 'Pakistan'}</td>
+                          <td className="py-2 px-3 font-mono tabular-nums whitespace-nowrap">
+                            {r.decimalLatitude != null && r.decimalLongitude != null
+                              ? `${r.decimalLatitude.toFixed(3)}°N, ${r.decimalLongitude.toFixed(3)}°E`
+                              : 'Unrecorded'}
+                          </td>
+                          <td className="py-2 px-3 whitespace-nowrap">{formatBasisOfRecord(r.basisOfRecord)}</td>
+                          <td className="py-2 px-3 max-w-[160px]">
+                            <span className={`font-medium ${auditColor}`}>{audit.level}</span>
+                            {audit.issues.length > 0 && (
+                              <span className="text-[#646b66] dark:text-[#8f9892]">
+                                {' '}· {audit.issues.join(', ')}
+                              </span>
+                            )}
+                          </td>
+                          <td className="py-2 px-3 whitespace-nowrap">
+                            <a href={`https://www.gbif.org/occurrence/${r.key}`} target="_blank" rel="noopener noreferrer" className="text-[#173326] dark:text-[#a2c9b2] hover:underline inline-flex items-center gap-1">
+                              <span>View</span>
+                              <ExternalLink className="w-3 h-3" />
+                            </a>
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
@@ -815,6 +1110,8 @@ export function SpeciesProfilePage() {
               </div>
             </dl>
           </div>
+
+          <CitationPanel citations={curatedCitations} heading="Cite this species monograph" />
         </aside>
       </div>
 

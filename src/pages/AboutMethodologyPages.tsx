@@ -66,6 +66,12 @@ export function AboutPage() {
           Read Sources &amp; Methodology
         </Link>
         <Link
+          to="/analytics"
+          className="font-medium text-[#173326] dark:text-[#a2c9b2] underline underline-offset-4"
+        >
+          Open Data Quality &amp; Bias Auditor
+        </Link>
+        <Link
           to="/explore"
           className="font-medium text-[#173326] dark:text-[#a2c9b2] underline underline-offset-4"
         >
@@ -135,6 +141,24 @@ export function MethodologyPage() {
             Occurrence API for verified Pakistan coordinates and Wikipedia/Wikimedia Commons REST
             endpoints for reference photographs. If an external API is temporarily unreachable, the
             interface reports the error clearly and retains your active search state.
+          </p>
+        </div>
+        <div className="md:col-span-2 pt-4 border-t border-[#e6e0d5] dark:border-[#242d27]">
+          <h2 className="font-serif text-xl font-medium text-[#1c201d] dark:text-[#eeede7]">
+            5. Researcher exports, citations &amp; bias diagnostics
+          </h2>
+          <p className="mt-2 text-sm text-[#49504b] dark:text-[#b2bab4] leading-relaxed">
+            Filtered species registries, regional district lists, and live GBIF voucher tables can
+            be exported directly from the browser as <strong>CSV</strong>,{' '}
+            <strong>Darwin Core TSV</strong>, <strong>GeoJSON</strong> (CRS84 point features for
+            QGIS/GIS workflows), or <strong>JSON</strong>, with spreadsheet formula-injection
+            sanitization enabled automatically. Individual species records and audit snapshots also
+            generate formatted <strong>APA 7</strong>, <strong>BibTeX</strong>, and plain-text
+            citations. See the{' '}
+            <Link to="/analytics" className="underline text-[#173326] dark:text-[#a2c9b2]">
+              Data Quality &amp; Sampling-Bias Auditor
+            </Link>{' '}
+            for live temporal, provincial, and taxonomic gap diagnostics.
           </p>
         </div>
       </div>
