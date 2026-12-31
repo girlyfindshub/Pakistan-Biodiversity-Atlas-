@@ -3,6 +3,7 @@ import { useMemo } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Breadcrumb } from '../components/Breadcrumb';
 import { PakistanMap, type MapMarkerPoint } from '../components/PakistanMap';
+import { SouthPunjabMatrix } from '../components/SouthPunjabMatrix';
 import { SpeciesCard } from '../components/SpeciesCard';
 import { ECOSYSTEMS } from '../data/ecosystems';
 import { KEY_PROTECTED_AREAS, SOUTH_PUNJAB_DISTRICTS } from '../data/locations';
@@ -270,6 +271,12 @@ export function SouthPunjabPage() {
                 (Layyah, DG Khan, Muzaffargarh, Rajanpur, Rahim Yar Khan) and is omitted from
                 inland desert districts.
               </p>
+              <a
+                href="#presence-matrix"
+                className="mt-3 inline-block text-xs font-medium text-[#173326] dark:text-[#a2c9b2] underline underline-offset-4"
+              >
+                Compare districts in the Presence Matrix ↓
+              </a>
             </div>
           )}
         </div>
@@ -359,6 +366,14 @@ export function SouthPunjabPage() {
           </div>
         )}
       </section>
+
+      {/* District × Species Presence Matrix & Jaccard Overlap Comparison */}
+      <SouthPunjabMatrix
+        onSelectDistrict={(name) => {
+          updateFilter('district', name);
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }}
+      />
 
       {/* Protected Areas & Regional Ecosystems */}
       <section className="mt-20 pt-10 border-t border-[#dfd9cd] dark:border-[#252e29] grid grid-cols-1 lg:grid-cols-12 gap-10">
